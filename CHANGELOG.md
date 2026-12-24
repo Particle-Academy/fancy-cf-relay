@@ -15,6 +15,8 @@ upgrading.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
 ### Added
 
 - `sendRetry` (`attempts` 5, `baseDelayMs` 500, `maxDelayMs` 10000), `sendTimeoutMs`
