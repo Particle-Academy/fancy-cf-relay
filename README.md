@@ -40,7 +40,7 @@ const handle = createRelayChannel({
 const transport = attachRelay(server, handle.channel);
 await handle.start();   // opens the receive leg (SSE or long-poll)
 // …
-handle.stop();          // tears it down
+handle.stop();          // tears it down for good; to reconnect, create a new channel
 ```
 
 `transport: "auto"` (default): behind Cloudflare → long-poll immediately;

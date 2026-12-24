@@ -15,6 +15,28 @@ upgrading.
 
 ## [Unreleased]
 
+## 0.1.4 — 2026-12-24
+
+A security patch for the 0.4 line.
+
+### Security
+
+- **A channel could go on receiving after `stop()`.** Calling `stop()` while `start()` was
+  still detecting Cloudflare stopped nothing: a stream or poll then opened and stayed
+  open. Calling `start()` twice opened two, and `stop()` closed only the last. A frame that
+  arrived late was delivered too. If you pass frames to an MCP server, as the README shows,
+  an agent could keep running tools after you had stopped the channel, and every call ran
+  twice while two were open. Now `start()` works once, and after `stop()` nothing opens,
+  no `onFrame`, `onOpen` or `onError` fires, and nothing more is posted. **Upgrade.** Then
+  check one thing: whether you call `start()` again on a channel you stopped (see below).
+
+### Changed
+
+- **BREAKING: a stopped channel stays stopped.** `start()` after `stop()` used to open it
+  again; now it does nothing. If you stop and start the same handle, call
+  `createRelayChannel()` again instead. If you create a channel per session, do nothing.
+- `onClose` fires once, also when `stop()` is called twice or the transport closes as well.
+
 ## 0.1.3 — 2026-07-15
 
 ### Fixed

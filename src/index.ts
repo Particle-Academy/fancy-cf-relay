@@ -12,7 +12,7 @@
  *   attachRelay(server, handle.channel);   // agent-integrations
  *   await handle.start();
  *   // …later
- *   handle.stop();
+ *   handle.stop();         // for good: a new session needs a new channel
  *
  * Zero runtime deps; uses only `fetch` + `EventSource`.
  */
@@ -41,22 +41,25 @@ const trimRight = (s: string): string => {
 };
 const enc = encodeURIComponent;
 
-/** Open the SSE receive leg. Calls `onFail` (once) if it can't deliver. */
+/**
+ * Open the SSE receive leg. Calls `onFail` (once) if it can't deliver. Nothing is called
+ * after that, or once `signal` is aborted.
+ */
 function startSse(
   url: string,
   ES: typeof EventSource,
+  signal: AbortSignal,
   onFrame: (raw: string) => void,
   onOpen: () => void,
   onFail: () => void,
-): () => void {
+): void {
   const es = new ES(url);
   let gotFrame = false;
   let opened = false;
   let errors = 0;
   let done = false;
 
-  const fail = (): void => {
-    if (done) return;
+  const end = (): void => {
     done = true;
     clearTimeout(timer);
     try {
@@ -64,6 +67,10 @@ function startSse(
     } catch {
       /* ignore */
     }
+  };
+  const fail = (): void => {
+    if (done) return;
+    end();
     onFail();
   };
 
@@ -73,10 +80,12 @@ function startSse(
   }, 8000);
 
   es.onopen = (): void => {
+    if (done) return;
     opened = true;
     onOpen();
   };
   es.addEventListener("mcp", (ev: MessageEvent): void => {
+    if (done) return;
     gotFrame = true;
     errors = 0;
     clearTimeout(timer);
@@ -90,18 +99,14 @@ function startSse(
     if (!gotFrame && (errors >= 2 || es.readyState === 2 /* CLOSED */)) fail();
   };
 
-  return (): void => {
-    done = true;
-    clearTimeout(timer);
-    try {
-      es.close();
-    } catch {
-      /* ignore */
-    }
-  };
+  signal.addEventListener("abort", end, { once: true });
 }
 
-/** Open the long-poll receive leg. Resilient: backs off + retries on errors. */
+/**
+ * Open the long-poll receive leg. Resilient: backs off + retries on errors. Nothing is
+ * called once `signal` is aborted, which is checked after every wait and every callback:
+ * an injected `fetch` may ignore the signal, and a callback may be what aborts it.
+ */
 function startLongPoll(
   base: string,
   session: string,
@@ -109,23 +114,23 @@ function startLongPoll(
   direction: string,
   waitMs: number,
   fetchImpl: typeof fetch,
+  signal: AbortSignal,
   onFrame: (raw: string) => void,
   onOpen: () => void,
   onError: (err: unknown) => void,
-): () => void {
-  const ctrl = new AbortController();
-  let stopped = false;
+): void {
   let subscriber = "";
   let opened = false;
 
   void (async (): Promise<void> => {
     let backoff = 500;
-    while (!stopped) {
+    while (!signal.aborted) {
       const u =
         `${base}/${enc(session)}/poll?token=${enc(token)}&direction=${enc(direction)}&wait=${waitMs}` +
         (subscriber ? `&subscriber=${enc(subscriber)}` : "");
       try {
-        const res = await fetchImpl(u, { signal: ctrl.signal, cache: "no-store" });
+        const res = await fetchImpl(u, { signal, cache: "no-store" });
+        if (signal.aborted) return;
         if (!res.ok) {
           onError(new Error(`relay poll ${res.status}`));
           await sleep(backoff);
@@ -133,34 +138,32 @@ function startLongPoll(
           continue;
         }
         const data = (await res.json()) as { subscriber?: string; frames?: unknown[] };
+        if (signal.aborted) return;
         if (typeof data.subscriber === "string") subscriber = data.subscriber;
         if (!opened) {
           opened = true;
           onOpen();
         }
         for (const f of data.frames ?? []) {
+          if (signal.aborted) return;
           onFrame(typeof f === "string" ? f : JSON.stringify(f));
         }
         backoff = 500; // healthy round-trip → reset the backoff
       } catch (err) {
-        if (stopped || ctrl.signal.aborted) break;
+        if (signal.aborted) return;
         onError(err);
         await sleep(backoff);
         backoff = Math.min(backoff * 2, 5000);
       }
     }
   })();
-
-  return (): void => {
-    stopped = true;
-    ctrl.abort();
-  };
 }
 
 /**
  * Build a CDN-safe relay channel. Returns a handle whose `.channel` plugs into
  * agent-integrations' `attachRelay(server, channel)`; call `start()` to open the
- * receive leg and `stop()` to tear it down.
+ * receive leg and `stop()` to tear it down. Each works once, and `stop()` is final:
+ * see {@link RelayChannelHandle}.
  */
 export function createRelayChannel(options: RelayChannelOptions): RelayChannelHandle {
   const base = trimRight(options.baseUrl);
@@ -174,31 +177,47 @@ export function createRelayChannel(options: RelayChannelOptions): RelayChannelHa
   const ES = options.EventSourceImpl ?? (typeof EventSource !== "undefined" ? EventSource : undefined);
 
   let mode: TransportMode | null = null;
-  let stopReceive: (() => void) | null = null;
+  /** Aborted by `stop()`. Everything that opens, waits or calls back asks this first. */
+  const stopping = new AbortController();
+  const stopped = stopping.signal;
+  let started: Promise<void> | undefined;
+  let closeReported = false;
 
   const sendToRemote = (frame: unknown): void => {
-    if (!fetchImpl) return;
+    if (!fetchImpl || stopped.aborted) return;
     const body = typeof frame === "string" ? frame : JSON.stringify(frame);
     void fetchImpl(`${base}/${enc(session)}/${sendPath}?token=${enc(token)}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body,
       keepalive: true,
-    }).catch((err) => options.onError?.(err));
+    }).catch((err) => {
+      // Not for a POST that was under way when the channel stopped.
+      if (!stopped.aborted) options.onError?.(err);
+    });
   };
 
-  const channel: RelayChannel = { sendToRemote, onClose: options.onClose };
+  // Called by `stop()` and by the agent-integrations transport when it closes. The host
+  // hears of it once.
+  const onClose = (): void => {
+    if (closeReported) return;
+    closeReported = true;
+    options.onClose?.();
+  };
+
+  const channel: RelayChannel = { sendToRemote, onClose };
 
   const beginLongPoll = (): void => {
     if (!fetchImpl) return;
     mode = "longpoll";
-    stopReceive = startLongPoll(
+    startLongPoll(
       base,
       session,
       token,
       receiveDirection,
       waitMs,
       fetchImpl,
+      stopped,
       options.onFrame,
       () => options.onOpen?.("longpoll"),
       (err) => options.onError?.(err),
@@ -212,16 +231,18 @@ export function createRelayChannel(options: RelayChannelOptions): RelayChannelHa
     }
     mode = "sse";
     const url = `${base}/${enc(session)}/events?token=${enc(token)}&direction=${enc(receiveDirection)}`;
-    stopReceive = startSse(
+    startSse(
       url,
       ES,
+      stopped,
       options.onFrame,
       () => options.onOpen?.("sse"),
       () => beginLongPoll(), // SSE couldn't hold → switch to long-poll
     );
   };
 
-  const start = async (): Promise<void> => {
+  const open = async (): Promise<void> => {
+    if (stopped.aborted) return;
     if (transport === "longpoll") {
       beginLongPoll();
       return;
@@ -232,13 +253,16 @@ export function createRelayChannel(options: RelayChannelOptions): RelayChannelHa
     }
     // auto: behind Cloudflare → skip the doomed SSE attempt; else SSE w/ fallback.
     const cloudflare = await isBehindCloudflare({ url: options.detectUrl, fetchImpl });
+    if (stopped.aborted) return;
     if (cloudflare || !ES) beginLongPoll();
     else beginSse();
   };
 
+  const start = (): Promise<void> => (started ??= open());
+
   const stop = (): void => {
-    stopReceive?.();
-    stopReceive = null;
+    if (stopped.aborted) return;
+    stopping.abort();
     channel.onClose?.();
   };
 
