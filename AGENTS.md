@@ -32,11 +32,19 @@ key; MCP id `fancy-ui`). This package is the registry entry `fancy-cf-relay`.
   `await handle.start()` and later `handle.stop()`.
 - **`transport`:** `"auto"` (default), `"sse"` or `"longpoll"`. `handle.mode`
   reports the transport actually in use.
+- **Sending:** one POST at a time, in order. Only `503 {"error":"relay_busy"}` is sent
+  again, honouring `Retry-After`. A frame that is given up reaches `onError` as a
+  `RelaySendError` (`code`, `status`, `attempts`, `frame`), or as whatever `fetch` threw.
+  Limits: `sendRetry` (`{ attempts: 5, baseDelayMs: 500, maxDelayMs: 10000 }`),
+  `sendTimeoutMs` (30000), `maxQueuedFrames` (1000).
 - **`isBehindCloudflare({ url?, fetchImpl? })`** is exported: one `HEAD`, true when
   the response carries `cf-ray`; any error returns false.
 
 ## Traps
 
+- **Do not resend a failed frame yourself**, unless its `code` is `relay_busy` or
+  `queue_full`. After anything else the relay may have accepted it, and a tool call would
+  run twice.
 - **Long-poll needs a server endpoint:**
   `GET {baseUrl}/{session}/poll?token=...&direction=inbound&wait=20000&subscriber=...`
   returning `{ "subscriber": "<id>", "frames": [...] }`. The Node relay server in

@@ -23,6 +23,7 @@ import type {
   TransportMode,
 } from "./types";
 import { isBehindCloudflare } from "./detect";
+import { FrameSender } from "./frame-sender";
 
 export type {
   RelayChannel,
@@ -31,6 +32,12 @@ export type {
   TransportMode,
 } from "./types";
 export { isBehindCloudflare } from "./detect";
+export {
+  RelaySendError,
+  type RelaySendErrorCode,
+  type RelaySendLimits,
+  type RelaySendRetryOptions,
+} from "./frame-sender";
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const trimRight = (s: string): string => {
@@ -176,15 +183,26 @@ export function createRelayChannel(options: RelayChannelOptions): RelayChannelHa
   let mode: TransportMode | null = null;
   let stopReceive: (() => void) | null = null;
 
+  const sender = new FrameSender({
+    post: async (body, signal) => {
+      if (!fetchImpl) throw new Error("no fetch to send the frame with; pass `fetchImpl`");
+      return fetchImpl(`${base}/${enc(session)}/${sendPath}?token=${enc(token)}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+        keepalive: true,
+        signal,
+      });
+    },
+    // What fetch threw goes through as it is, as it always has.
+    onError: (error) => options.onError?.(error.code === "network" ? error.cause : error),
+    sendRetry: options.sendRetry,
+    sendTimeoutMs: options.sendTimeoutMs,
+    maxQueuedFrames: options.maxQueuedFrames,
+  });
+
   const sendToRemote = (frame: unknown): void => {
-    if (!fetchImpl) return;
-    const body = typeof frame === "string" ? frame : JSON.stringify(frame);
-    void fetchImpl(`${base}/${enc(session)}/${sendPath}?token=${enc(token)}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body,
-      keepalive: true,
-    }).catch((err) => options.onError?.(err));
+    sender.send(typeof frame === "string" ? frame : JSON.stringify(frame));
   };
 
   const channel: RelayChannel = { sendToRemote, onClose: options.onClose };

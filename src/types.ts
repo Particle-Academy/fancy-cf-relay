@@ -1,3 +1,5 @@
+import type { RelaySendLimits } from "./frame-sender";
+
 /**
  * Structural shape of agent-integrations' `RelayChannel` (we don't import it, to
  * stay dependency-free). The host wires the returned channel into
@@ -5,7 +7,7 @@
  * `transport.deliverFromRemote` via {@link RelayChannelOptions.onFrame}.
  */
 export interface RelayChannel {
-  /** Send a server→remote frame (the transport calls this). Posts to the relay. */
+  /** Send a server→remote frame (the transport calls this). Posts to the relay, in call order. */
   sendToRemote: (frame: unknown) => void;
   /** Optional: the host's hook for when the server tears the transport down. */
   onClose?: () => void;
@@ -13,7 +15,7 @@ export interface RelayChannel {
 
 export type TransportMode = "sse" | "longpoll";
 
-export interface RelayChannelOptions {
+export interface RelayChannelOptions extends RelaySendLimits {
   /** Relay base URL, e.g. `"/agent-relay"` or `"https://host/agent-relay"`. */
   baseUrl: string;
   /** Session id. */
@@ -34,7 +36,11 @@ export interface RelayChannelOptions {
   onFrame: (frame: string) => void;
   /** Fired once the receive channel is live, with the mode actually chosen. */
   onOpen?: (mode: TransportMode) => void;
-  /** Non-fatal transport errors (a failed poll/post that will be retried). */
+  /**
+   * Transport errors, none of them fatal to the channel. A failed poll is polled
+   * again. A failed POST means a frame was given up: a `RelaySendError` saying
+   * which one and why, or whatever `fetch` threw when there was no answer.
+   */
   onError?: (err: unknown) => void;
   /** The host's teardown hook, mirrored onto the returned channel. */
   onClose?: () => void;

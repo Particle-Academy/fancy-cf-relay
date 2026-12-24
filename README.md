@@ -76,7 +76,12 @@ The client re-polls immediately, sending the `subscriber` back each time.
 > implements the endpoint to the protocol above.
 
 Outgoing frames POST as before — `POST {baseUrl}/{session}/outbox?token=…` —
-short requests, unaffected by the edge.
+short requests, unaffected by the edge. They go out one at a time, in order.
+
+A server that could not accept a frame answers `503` with `{"error":"relay_busy"}` and
+`Retry-After`; the channel then sends that frame again (`sendRetry`, five attempts by
+default). After any other failure the frame may have been accepted, so it is not sent
+again: `onError` receives a `RelaySendError` naming it.
 
 ## License
 

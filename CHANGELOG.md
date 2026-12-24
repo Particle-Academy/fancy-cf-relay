@@ -15,8 +15,21 @@ upgrading.
 
 ## [Unreleased]
 
+### Added
+
+- `sendRetry` (`attempts` 5, `baseDelayMs` 500, `maxDelayMs` 10000), `sendTimeoutMs`
+  (30000) and `maxQueuedFrames` (1000) on `createRelayChannel`, and the `RelaySendError`
+  that `onError` receives for a frame that was given up: its `code`, `status`, `attempts`
+  and the `frame` itself.
+
 ### Changed
 
+- Frames are POSTed one at a time, in the order they were sent. They used to go out all
+  at once and could arrive in any order. A frame still waiting when the page is closed is
+  lost. Nothing to do.
+- `onError` now also hears of a frame the relay refused. What `fetch` throws reaches it
+  unchanged. If your handler treats every error as a lost connection, check for
+  `RelaySendError` first.
 - **CI: the lab-certificate gate verifies against the lab's rotated key list.**
   The lab's first signing key is retired: certificates it already issued still
   verify, and nothing new it signs ever can. Consumers do nothing.
@@ -33,6 +46,11 @@ upgrading.
 
 ### Fixed
 
+- **A frame the relay refused was lost without a word.** The answer to the POST was never
+  looked at. `503 {"error":"relay_busy"}`, which says the frame was not accepted, is now
+  sent again, no sooner than `Retry-After`. Nothing else is ever resent: after a network
+  error, a timeout or another status the relay may have the frame, and a tool call must
+  not run twice. Upgrade, and pass `onError` if a lost frame matters to your app.
 - **`CHANGELOG.md` is now in the published tarball.** `files` did not whitelist it, so npm never shipped it — and this package puts breaking changes in MINOR releases and tells you in the README to read the entry before taking one. The instruction existed for the author, who has the file, and not for the consumer, who is the only one being instructed. Nothing for you to do; the file simply arrives from this release on.
 
 ### Security
