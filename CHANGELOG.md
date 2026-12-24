@@ -51,6 +51,11 @@ upgrading.
   sent again, no sooner than `Retry-After`. Nothing else is ever resent: after a network
   error, a timeout or another status the relay may have the frame, and a tool call must
   not run twice. Upgrade, and pass `onError` if a lost frame matters to your app.
+- **A frame of 64 KiB or more never arrived.** Every POST was sent with `keepalive`, and a
+  browser allows 64 KiB of those in flight at once, failing the rest with a network error.
+  Several smaller frames sent together could hit the same limit. Only a frame of at
+  most 32 KiB is sent with it now. A larger one goes without, so it does not survive the
+  page being closed while it is on its way. Upgrade; nothing else to do.
 - **`CHANGELOG.md` is now in the published tarball.** `files` did not whitelist it, so npm never shipped it — and this package puts breaking changes in MINOR releases and tells you in the README to read the entry before taking one. The instruction existed for the author, who has the file, and not for the consumer, who is the only one being instructed. Nothing for you to do; the file simply arrives from this release on.
 
 ### Security

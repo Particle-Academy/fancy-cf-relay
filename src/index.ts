@@ -48,6 +48,19 @@ const trimRight = (s: string): string => {
 };
 const enc = encodeURIComponent;
 
+/**
+ * The largest body sent with `keepalive`, which lets a POST outlive the page.
+ *
+ * Fetch allows 64 KiB of keepalive bodies in flight for the whole page and fails a
+ * request over it with a network error. Half of that leaves room for the other
+ * keepalive requests a page makes, whose sizes cannot be seen from here.
+ */
+const KEEPALIVE_MAX_BYTES = 32 * 1024;
+
+const fitsKeepalive = (body: string): boolean =>
+  // UTF-8 is never shorter than the string, so a long one needs no encoding to know.
+  body.length <= KEEPALIVE_MAX_BYTES && new TextEncoder().encode(body).length <= KEEPALIVE_MAX_BYTES;
+
 /** Open the SSE receive leg. Calls `onFail` (once) if it can't deliver. */
 function startSse(
   url: string,
@@ -190,7 +203,7 @@ export function createRelayChannel(options: RelayChannelOptions): RelayChannelHa
         method: "POST",
         headers: { "content-type": "application/json" },
         body,
-        keepalive: true,
+        keepalive: fitsKeepalive(body),
         signal,
       });
     },

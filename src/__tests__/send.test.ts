@@ -161,6 +161,25 @@ describe("a frame is never sent twice when the relay may have accepted it", () =
   });
 });
 
+describe("keepalive", () => {
+  it.each([
+    ["a small frame", "{}", true],
+    ["exactly 32 KiB", "x".repeat(32 * 1024), true],
+    ["one byte more", "x".repeat(32 * 1024 + 1), false],
+    ["over the 64 KiB a browser allows", "x".repeat(70 * 1024), false],
+    // 20 000 characters but 40 000 bytes: the limit is on what goes over the wire.
+    ["few characters, many bytes", "é".repeat(20_000), false],
+  ])("%s", (_name, body, keepalive) => {
+    let init: RequestInit | undefined;
+    const fetchImpl = (_url: unknown, asked?: RequestInit) => {
+      init = asked;
+      return ok();
+    };
+    relay([], { fetchImpl: fetchImpl as typeof fetch }).send(body);
+    expect({ keepalive: init?.keepalive, body: init?.body }).toEqual({ keepalive, body });
+  });
+});
+
 describe("the queue behind a slow relay", () => {
   it("is bounded: a frame over maxQueuedFrames is refused and reported", async () => {
     const r = relay([() => new Promise(() => {})], { maxQueuedFrames: 2, sendTimeoutMs: 1000 });

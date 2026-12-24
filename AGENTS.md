@@ -36,7 +36,8 @@ key; MCP id `fancy-ui`). This package is the registry entry `fancy-cf-relay`.
   again, honouring `Retry-After`. A frame that is given up reaches `onError` as a
   `RelaySendError` (`code`, `status`, `attempts`, `frame`), or as whatever `fetch` threw.
   Limits: `sendRetry` (`{ attempts: 5, baseDelayMs: 500, maxDelayMs: 10000 }`),
-  `sendTimeoutMs` (30000), `maxQueuedFrames` (1000).
+  `sendTimeoutMs` (30000), `maxQueuedFrames` (1000). A frame of at most 32 KiB is sent
+  with `keepalive` and outlives the page; browsers refuse that for large bodies.
 - **`isBehindCloudflare({ url?, fetchImpl? })`** is exported: one `HEAD`, true when
   the response carries `cf-ray`; any error returns false.
 
