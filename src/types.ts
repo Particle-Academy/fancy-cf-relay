@@ -42,7 +42,7 @@ export interface RelayChannelOptions extends RelaySendLimits {
    * which one and why, or whatever `fetch` threw when there was no answer.
    */
   onError?: (err: unknown) => void;
-  /** The host's teardown hook, mirrored onto the returned channel. */
+  /** The host's teardown hook, mirrored onto the returned channel. Fired once. */
   onClose?: () => void;
   /** Long-poll server park-window hint in ms (sent as `?wait=`). Default 20000. */
   pollWaitMs?: number;
@@ -56,9 +56,20 @@ export interface RelayChannelOptions extends RelaySendLimits {
 export interface RelayChannelHandle {
   /** Pass to `attachRelay(server, handle.channel)`. */
   channel: RelayChannel;
-  /** Open the receive channel (resolves once a transport is chosen + started). */
+  /**
+   * Open the receive channel (resolves once a transport is chosen + started).
+   *
+   * Only the first call does anything; a later one returns the same promise. After
+   * `stop()`, or when `stop()` came first, it opens nothing and resolves: a stopped
+   * channel stays stopped. To connect again, create a new channel.
+   */
   start: () => Promise<void>;
-  /** Tear down the receive channel + fire `onClose`. */
+  /**
+   * Stop for good, at any moment, also before or during `start()`, and fire `onClose`.
+   * Nothing opens afterwards, no other callback fires and nothing more is posted: frames
+   * that are waiting or being retried are dropped. A POST already under way is left to
+   * finish, unreported. A second call does nothing.
+   */
   stop: () => void;
   /** The transport in use after `start()` (null before, may flip on fallback). */
   readonly mode: TransportMode | null;

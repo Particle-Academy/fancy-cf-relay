@@ -29,7 +29,8 @@ key; MCP id `fancy-ui`). This package is the registry entry `fancy-cf-relay`.
 
 - **`createRelayChannel({ baseUrl, session, token, transport, onFrame })`** returns
   a handle: pass `handle.channel` to `attachRelay(server, ...)`, then
-  `await handle.start()` and later `handle.stop()`.
+  `await handle.start()` and later `handle.stop()`. Each works once. `stop()` is final,
+  even before or during `start()`: to connect again, create a new channel.
 - **`transport`:** `"auto"` (default), `"sse"` or `"longpoll"`. `handle.mode`
   reports the transport actually in use.
 - **Sending:** one POST at a time, in order. Only `503 {"error":"relay_busy"}` is sent

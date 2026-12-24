@@ -10,7 +10,10 @@ works in this repo.
 - `src/index.ts` — the package entry (`createRelayChannel`).
 - `src/detect.ts` — transport detection.
 - `src/types.ts` — the public types.
-- `src/__tests__/channel.test.ts` — the suite.
+- `src/frame-sender.ts` — sends the frames. `agent-integrations` carries the same file
+  (`src/sharing/frame-sender.ts`); only the comment naming the other copy differs.
+- `src/__tests__/` — the suite. `start-stop.test.ts` keeps every stream and request ever
+  opened: whatever a stopped channel lets through runs an agent's tool call.
 
 ## Build and test
 
