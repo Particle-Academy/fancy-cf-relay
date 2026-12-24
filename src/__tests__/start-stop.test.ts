@@ -125,6 +125,13 @@ describe("start() takes effect once", () => {
   });
 });
 
+it.each(["sse", "longpoll", "auto"] as const)("%s: createRelayChannel() alone opens nothing and calls nothing back", async (transport) => {
+  const c = setup(transport);
+  await longWait();
+  expect([c.streams.length, c.polls.length, c.probes.length, c.posts.length]).toEqual([0, 0, 0, 0]);
+  expect(c.events).toEqual([]);
+});
+
 describe("stop() is final", () => {
   it.each(["sse", "longpoll", "auto"] as const)("%s: stopped before start(), nothing opens", async (transport) => {
     const c = setup(transport);
