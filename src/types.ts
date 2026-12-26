@@ -22,9 +22,13 @@ export interface RelayChannelOptions extends RelaySendLimits {
   session: string;
   /** Auth token (query by default, or a Bearer header when requested). */
   token: string;
-  /** Opt in to Bearer headers and fetch-based SSE. Default query preserves other relay protocols. No query fallback. */
+  /** Opt in to Bearer headers and fetch-based SSE. Default query preserves other relay protocols. */
   tokenTransport?: "query" | "header";
-  /** Maximum UTF-8 event bytes including fields, with CRLF normalized to one line break. Default 262144. */
+  /** Explicit legacy compatibility in header mode; default false. Never after a Bearer challenge or this origin accepting a header. */
+  allowQueryFallback?: boolean;
+  /** One warning when legacy compatibility puts the token in a request address. Defaults to console.warn. */
+  onWarning?: (message: string) => void;
+  /** Maximum UTF-8 event bytes including fields, with CRLF normalized to one line break. Default 2097152 (2 MiB), leaving framing room for the relay's one-MiB session default. */
   maxEventBytes?: number;
   /** Maximum wait for fetch SSE response headers, in ms; 0 disables it. Default 8000. */
   sseOpenTimeoutMs?: number;
@@ -62,6 +66,8 @@ export interface RelayChannelOptions extends RelaySendLimits {
 export interface RelayChannelHandle {
   /** Pass to `attachRelay(server, handle.channel)`. */
   channel: RelayChannel;
+  /** Post one frame without retries, using this channel's negotiated credentials. For hosts that own their send queue; refuses after stop(). */
+  postFrame: (body: string, signal?: AbortSignal) => Promise<Response>;
   /**
    * Open the receive channel (resolves once a transport is chosen + started).
    *

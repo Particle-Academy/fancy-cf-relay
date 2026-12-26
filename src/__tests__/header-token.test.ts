@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRelayChannel, type RelayChannelOptions } from "../index";
+import { fetchSse } from "../fetch-sse";
 
 const token = "made-up-header-credential";
 const handles: Array<{ stop(): void }> = [];
@@ -16,6 +17,46 @@ function channel(options: Partial<RelayChannelOptions> = {}) {
 }
 
 describe("opt-in header token", () => {
+  it("receives a frame near the relay's one-MiB default with its SSE framing", async () => {
+    const frame = JSON.stringify({ payload: "x".repeat(1024 * 1024 - 80) });
+    const frames: string[] = [];
+    const errors: unknown[] = [];
+    const body = new ReadableStream<Uint8Array>({
+      start(writer) { writer.enqueue(new TextEncoder().encode(`event: mcp\ndata: ${frame}\n\n`)); },
+    });
+    const handle = channel({
+      tokenTransport: "header", onFrame: (raw) => frames.push(raw), onError: (error) => errors.push(error),
+      fetchImpl: async () => new Response(body, { headers: { "content-type": "text/event-stream" } }),
+    });
+    await handle.start();
+    await vi.waitFor(() => expect(frames).toEqual([frame]));
+    expect(errors).toEqual([]);
+  });
+
+  it("links opening and stop signals without requiring AbortSignal.any", async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(AbortSignal, "any");
+    Object.defineProperty(AbortSignal, "any", { value: undefined, configurable: true });
+    const stopping = new AbortController();
+    let linked: AbortSignal | undefined;
+    const opened = vi.fn(() => stopping.abort());
+    try {
+      await fetchSse({
+        url: "https://relay.example.test/relay/session-test/events", headers: { authorization: `Bearer ${token}` },
+        signal: stopping.signal, maxEventBytes: 1024, openTimeoutMs: 1000,
+        fetchImpl: async (_url, init) => {
+          linked = init?.signal ?? undefined;
+          return new Response(new ReadableStream(), { headers: { "content-type": "text/event-stream" } });
+        },
+        onOpen: opened, onFrame: vi.fn(), onError: vi.fn(), onFail: vi.fn(),
+      });
+      expect(opened).toHaveBeenCalledOnce();
+      expect(linked?.aborted).toBe(true);
+    } finally {
+      if (descriptor) Object.defineProperty(AbortSignal, "any", descriptor);
+      else Reflect.deleteProperty(AbortSignal, "any");
+    }
+  });
+
   it("cancels a parked reader when stopped even if the injected fetch ignores abort", async () => {
     const cancelled = vi.fn();
     const opened = vi.fn();

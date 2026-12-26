@@ -17,8 +17,9 @@ upgrading.
 
 ### Added
 
-- Opt-in `tokenTransport: "header"` sends Bearer credentials on posts, polls and fetch-based SSE without putting them in request addresses. Existing callers retain query mode by default. Header mode never falls back to query credentials and requires a header-capable relay.
-- `supportsHeaderTokens` lets consumers refuse older peers before any request. Fetch SSE has configurable `maxEventBytes` (262144) and `sseOpenTimeoutMs` (8000), decodes split UTF-8 and SSE line endings, and cancels its reader on stop. Header-mode receive and network diagnostics omit credentials and request addresses.
+- Opt-in `tokenTransport: "header"` sends Bearer credentials on posts, polls and fetch-based SSE without putting them in request addresses. Existing callers retain query mode by default. **Update the relay first**, or explicitly enable `allowQueryFallback: true` for an old relay. Fallback defaults off; only an unchallenged 401 can trigger it, never a Bearer challenge or an origin that already accepted headers, including reconnects. It warns once that request addresses may be logged. An older relay's cross-origin preflight may still stop the browser, where fallback cannot help.
+- `postFrame(body, signal)` posts once with the channel's negotiated credentials for hosts with their own send queue. It refuses new work after stop and shares origin protection with receive requests. `onWarning` can surface the single credential-free legacy warning in the host app.
+- `supportsHeaderTokens` lets consumers refuse older peers before any request. Fetch SSE has configurable `maxEventBytes` (2097152, leaving framing room for the relay's one-MiB default) and `sseOpenTimeoutMs` (8000), decodes split UTF-8 and SSE line endings, and cancels its reader on stop. Signal linking works without `AbortSignal.any`. Header-mode receive and network diagnostics omit credentials and request addresses.
 
 ## [0.3.1] - 2026-12-24
 

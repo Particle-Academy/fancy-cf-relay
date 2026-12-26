@@ -2,10 +2,17 @@
 
 For a header-capable relay, opt in with `tokenTransport: "header"`. It uses
 Bearer headers for fetch SSE, polls and posts; no credential enters a request
-address, including transport fallback. It never falls back to query tokens.
+address, including transport fallback, unless you explicitly set
+`allowQueryFallback: true` for an older relay. Update the relay first otherwise.
+The option defaults off, never overrides a Bearer challenge or prior header
+acceptance at that origin (including reconnects), and warns once before using
+request addresses that servers and proxies may log. An older relay's cross-origin
+preflight can still block the browser; query fallback cannot bypass that.
 Existing callers retain query mode by default. `supportsHeaderTokens` lets a
 consumer refuse an older peer before opening it. Fetch SSE limits are
-`maxEventBytes` (262144) and `sseOpenTimeoutMs` (8000; 0 disables the deadline).
+`maxEventBytes` (2097152, including framing) and `sseOpenTimeoutMs` (8000; 0 disables the deadline).
+`handle.postFrame(body, signal)` lets a host's own send queue share the receive
+leg's authentication decision. It posts once and refuses new work after stop.
 
 How an agent installs and uses this package in a consumer app. What the package
 is, is in [README.md](./README.md). Notes for working ON this repo's code are in

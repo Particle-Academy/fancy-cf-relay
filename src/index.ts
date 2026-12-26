@@ -25,6 +25,7 @@ import type {
 import { isBehindCloudflare } from "./detect";
 import { FrameSender } from "./frame-sender";
 import { fetchSse } from "./fetch-sse";
+import { headerFetch, headerRefusal } from "./token-auth";
 
 /** Lets callers refuse older peers before any credential-bearing request. */
 export const supportsHeaderTokens = true;
@@ -157,7 +158,7 @@ function startLongPoll(
         const res = await fetchImpl(u, { signal, cache: "no-store", ...(headerToken ? { headers: { authorization: `Bearer ${token}` }, redirect: "manual" as const } : {}) });
         if (signal.aborted) return;
         if (!res.ok) {
-          onError(new Error(`relay poll ${res.status}`));
+          onError(headerToken && res.status === 401 ? headerRefusal() : new Error(`relay poll ${res.status}`));
           if (headerToken && [401, 403, 410].includes(res.status)) return;
           await sleep(backoff);
           backoff = Math.min(backoff * 2, 5000);
@@ -198,7 +199,9 @@ export function createRelayChannel(options: RelayChannelOptions): RelayChannelHa
   if (headerToken && (!/^[A-Za-z0-9._~+\/-]+=*$/.test(token) || /[?#]/.test(base))) {
     throw new Error("relay header mode requires a valid Bearer token and a credential-free base address");
   }
-  const maxEventBytes = options.maxEventBytes ?? 256 * 1024;
+  // The relay accepts up to one MiB per session by default. Leave room for
+  // the SSE field names, delimiters and metadata around a frame of that size.
+  const maxEventBytes = options.maxEventBytes ?? 2 * 1024 * 1024;
   const sseOpenTimeoutMs = options.sseOpenTimeoutMs ?? 8000;
   if (headerToken && (!Number.isSafeInteger(maxEventBytes) || maxEventBytes < 1 || !Number.isSafeInteger(sseOpenTimeoutMs) || sseOpenTimeoutMs < 0)) {
     throw new Error("invalid relay event or opening limit");
@@ -215,26 +218,31 @@ export function createRelayChannel(options: RelayChannelOptions): RelayChannelHa
   /** Aborted by `stop()`. Everything that opens, waits or calls back asks this first. */
   const stopping = new AbortController();
   const stopped = stopping.signal;
+  const request = fetchImpl && headerToken ? headerFetch({
+    base, token, fetchImpl, stopped, allowQueryFallback: options.allowQueryFallback === true, onWarning: options.onWarning,
+  }) : fetchImpl;
   let started: Promise<void> | undefined;
   let closeReported = false;
 
+  const postFrame = async (body: string, signal?: AbortSignal): Promise<Response> => {
+    if (stopped.aborted) throw new Error("relay channel is stopped");
+    if (!request) throw new Error("no fetch to send the frame with; pass `fetchImpl`");
+    return request(`${base}/${enc(session)}/${sendPath}${headerToken ? "" : `?token=${enc(token)}`}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(headerToken ? { authorization: `Bearer ${token}` } : {}) },
+      ...(headerToken ? { redirect: "manual" as const } : {}),
+      body,
+      keepalive: fitsKeepalive(body),
+      signal,
+    });
+  };
   const sender = new FrameSender({
-    post: async (body, signal) => {
-      if (!fetchImpl) throw new Error("no fetch to send the frame with; pass `fetchImpl`");
-      return fetchImpl(`${base}/${enc(session)}/${sendPath}${headerToken ? "" : `?token=${enc(token)}`}`, {
-        method: "POST",
-        headers: { "content-type": "application/json", ...(headerToken ? { authorization: `Bearer ${token}` } : {}) },
-        ...(headerToken ? { redirect: "manual" as const } : {}),
-        body,
-        keepalive: fitsKeepalive(body),
-        signal,
-      });
-    },
+    post: postFrame,
     // What fetch threw goes through as it is, as it always has.
     onError: (error) => {
       // A POST that was under way when the channel stopped.
       if (stopped.aborted) return;
-      options.onError?.(headerToken && error.code === "network" ? new Error("relay send request failed") : error.code === "network" ? error.cause : error);
+      options.onError?.(headerToken && error.status === 401 ? headerRefusal() : headerToken && error.code === "network" ? new Error("relay send request failed") : error.code === "network" ? error.cause : error);
     },
     sendRetry: options.sendRetry,
     sendTimeoutMs: options.sendTimeoutMs,
@@ -257,7 +265,7 @@ export function createRelayChannel(options: RelayChannelOptions): RelayChannelHa
   const channel: RelayChannel = { sendToRemote, onClose };
 
   const beginLongPoll = (): void => {
-    if (!fetchImpl) return;
+    if (!request) return;
     mode = "longpoll";
     startLongPoll(
       base,
@@ -265,7 +273,7 @@ export function createRelayChannel(options: RelayChannelOptions): RelayChannelHa
       token,
       receiveDirection,
       waitMs,
-      fetchImpl,
+      request,
       stopped,
       options.onFrame,
       () => options.onOpen?.("longpoll"),
@@ -276,11 +284,11 @@ export function createRelayChannel(options: RelayChannelOptions): RelayChannelHa
 
   const beginSse = (): void => {
     if (headerToken) {
-      if (!fetchImpl) throw new Error("relay header mode requires fetch");
+      if (!request) throw new Error("relay header mode requires fetch");
       mode = "sse";
       void fetchSse({
         url: `${base}/${enc(session)}/events?direction=${enc(receiveDirection)}`,
-        headers: { authorization: `Bearer ${token}` }, fetchImpl, signal: stopped,
+        headers: { authorization: `Bearer ${token}` }, fetchImpl: request, signal: stopped,
         maxEventBytes, openTimeoutMs: sseOpenTimeoutMs,
         onFrame: options.onFrame, onOpen: () => options.onOpen?.("sse"),
         onError: (error) => options.onError?.(error), onFail: () => beginLongPoll(),
@@ -331,6 +339,7 @@ export function createRelayChannel(options: RelayChannelOptions): RelayChannelHa
 
   return {
     channel,
+    postFrame,
     start,
     stop,
     get mode() {

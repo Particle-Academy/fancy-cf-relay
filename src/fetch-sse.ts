@@ -1,4 +1,6 @@
-/** Fetch-based SSE for header credentials. It never retries using a query token. */
+import { headerRefusal } from "./token-auth";
+
+/** Fetch-based SSE. Credential negotiation belongs to the injected fetch. */
 export async function fetchSse(options: {
   url: string;
   headers: Record<string, string>;
@@ -12,7 +14,13 @@ export async function fetchSse(options: {
   onFail: () => void;
 }): Promise<void> {
   const opening = new AbortController();
-  const signal = AbortSignal.any([options.signal, opening.signal]);
+  const connection = new AbortController();
+  const abort = () => connection.abort();
+  for (const source of [options.signal, opening.signal]) {
+    if (source.aborted) abort();
+    else source.addEventListener("abort", abort, { once: true });
+  }
+  const signal = connection.signal;
   const timer = options.openTimeoutMs > 0 ? setTimeout(() => opening.abort(), Math.min(options.openTimeoutMs, 2 ** 31 - 1)) : undefined;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   const cancel = () => { void reader?.cancel().catch(() => {}); };
@@ -24,7 +32,7 @@ export async function fetchSse(options: {
     if (options.signal.aborted) { await response.body?.cancel(); return; }
     if (!response.ok) {
       await response.body?.cancel();
-      options.onError(new Error(`relay event stream refused (HTTP ${response.status}); header authentication required`));
+      options.onError(response.status === 401 ? headerRefusal() : new Error(`relay event stream refused (HTTP ${response.status})`));
       if (![401, 403, 410].includes(response.status) && !options.signal.aborted) options.onFail();
       return;
     }
@@ -81,6 +89,8 @@ export async function fetchSse(options: {
       if (!options.signal.aborted) options.onFail();
     }
   } finally {
+    options.signal.removeEventListener("abort", abort);
+    opening.signal.removeEventListener("abort", abort);
     options.signal.removeEventListener("abort", cancel);
     clearTimeout(timer);
     await reader?.cancel().catch(() => {});

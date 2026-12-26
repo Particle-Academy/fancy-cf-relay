@@ -36,15 +36,27 @@ npm i @particle-academy/fancy-cf-relay
 
 To use a relay that accepts Bearer headers, set `tokenTransport: "header"`.
 The credential then stays out of every request address, including when SSE
-switches to long-poll. Browser SSE uses fetch rather than EventSource. An old
-query-only relay returns an authentication error; there is no automatic query
-fallback. `supportsHeaderTokens` is exported so consumers can check this
-capability before opening an older installed peer.
+switches to long-poll. Browser SSE uses fetch rather than EventSource. Update
+the relay first: an old query-only relay returns an authentication error unless
+you explicitly enable `allowQueryFallback: true`. The option defaults to false.
+`supportsHeaderTokens` is exported so consumers can check this capability before
+opening an older installed copy.
+
+Legacy fallback retries only a header request refused with HTTP 401 without a
+Bearer challenge. It never retries in query mode after `WWW-Authenticate: Bearer`
+or after that origin has accepted a header, even when a new channel reconnects.
+This memory lasts for the loaded module's lifetime. A fallback writes one warning:
+the session token is now in the request address, where servers and proxies may
+log it. `onWarning(message)` can deliver that warning to your app; the default is
+`console.warn`. Messages contain no credential or full address. A browser on
+another origin may be blocked by an older relay's CORS preflight; fallback cannot
+help there. Network errors, redirects and other HTTP statuses do not trigger a
+query retry.
 
 Query mode remains the default for existing callers and other relay protocols.
 For header mode, `baseUrl` must be a credential-free base address, and the token
 must be a valid Bearer value. `maxEventBytes` limits each fetch SSE event
-(default 262144 UTF-8 bytes, counting CRLF as one line break);
+(default 2097152 UTF-8 bytes, counting CRLF as one line break, with framing room for the relay's one-MiB default);
 `sseOpenTimeoutMs` limits the wait for response headers
 (default 8000 ms, 0 disables the deadline). Stopping cancels active reads.
 
@@ -65,6 +77,11 @@ await handle.start();   // opens the receive leg (SSE or long-poll)
 // …
 handle.stop();          // tears it down for good; to reconnect, create a new channel
 ```
+
+Hosts that own their send queue can use `handle.postFrame(body, signal)` to post
+once using the same negotiated credentials as the receive leg. It performs no
+general send retries and refuses new calls after `stop()`. This avoids separate
+receive and send code making different authentication decisions.
 
 `transport: "auto"` (default): behind Cloudflare → long-poll immediately;
 otherwise SSE, falling back to long-poll if the stream errors early.
