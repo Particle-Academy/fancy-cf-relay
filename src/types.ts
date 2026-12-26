@@ -47,9 +47,10 @@ export interface RelayChannelOptions extends RelaySendLimits {
   /** Fired once the receive channel is live, with the mode actually chosen. */
   onOpen?: (mode: TransportMode) => void;
   /**
-   * Transport errors, none of them fatal to the channel. A failed poll is polled
-   * again. A failed POST means a frame was given up: a `RelaySendError` saying
-   * which one and why, or whatever `fetch` threw when there was no answer.
+   * Transport errors. Header authentication refusals stop that receive leg;
+   * transient polling failures are polled again. A failed POST means a frame
+   * was given up: a `RelaySendError` saying which one and why. Header-mode
+   * diagnostics omit request addresses and credentials.
    */
   onError?: (err: unknown) => void;
   /** The host's teardown hook, mirrored onto the returned channel. Fired once. */
