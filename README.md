@@ -34,6 +34,20 @@ npm i @particle-academy/fancy-cf-relay
 
 ## Use
 
+To use a relay that accepts Bearer headers, set `tokenTransport: "header"`.
+The credential then stays out of every request address, including when SSE
+switches to long-poll. Browser SSE uses fetch rather than EventSource. An old
+query-only relay returns an authentication error; there is no automatic query
+fallback. `supportsHeaderTokens` is exported so consumers can check this
+capability before opening an older installed peer.
+
+Query mode remains the default for existing callers and other relay protocols.
+For header mode, `baseUrl` must be a credential-free base address, and the token
+must be a valid Bearer value. `maxEventBytes` limits each fetch SSE event
+(default 262144 UTF-8 bytes, counting CRLF as one line break);
+`sseOpenTimeoutMs` limits the wait for response headers
+(default 8000 ms, 0 disables the deadline). Stopping cancels active reads.
+
 ```ts
 import { createRelayChannel } from "@particle-academy/fancy-cf-relay";
 import { attachRelay } from "@particle-academy/agent-integrations";

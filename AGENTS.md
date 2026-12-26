@@ -1,5 +1,12 @@
 # Using @particle-academy/fancy-cf-relay — guide for agents
 
+For a header-capable relay, opt in with `tokenTransport: "header"`. It uses
+Bearer headers for fetch SSE, polls and posts; no credential enters a request
+address, including transport fallback. It never falls back to query tokens.
+Existing callers retain query mode by default. `supportsHeaderTokens` lets a
+consumer refuse an older peer before opening it. Fetch SSE limits are
+`maxEventBytes` (262144) and `sseOpenTimeoutMs` (8000; 0 disables the deadline).
+
 How an agent installs and uses this package in a consumer app. What the package
 is, is in [README.md](./README.md). Notes for working ON this repo's code are in
 [CONTRIBUTING.md](./CONTRIBUTING.md).

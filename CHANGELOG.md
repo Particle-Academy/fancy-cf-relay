@@ -15,6 +15,11 @@ upgrading.
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in `tokenTransport: "header"` sends Bearer credentials on posts, polls and fetch-based SSE without putting them in request addresses. Existing callers retain query mode by default. Header mode never falls back to query credentials and requires a header-capable relay.
+- `supportsHeaderTokens` lets consumers refuse older peers before any request. Fetch SSE has configurable `maxEventBytes` (262144) and `sseOpenTimeoutMs` (8000), decodes split UTF-8 and SSE line endings, and cancels its reader on stop. Header-mode receive and network diagnostics omit credentials and request addresses.
+
 ## [0.3.1] - 2026-12-24
 
 ### Security

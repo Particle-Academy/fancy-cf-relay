@@ -20,8 +20,14 @@ export interface RelayChannelOptions extends RelaySendLimits {
   baseUrl: string;
   /** Session id. */
   session: string;
-  /** Auth token (sent as `?token=`). */
+  /** Auth token (query by default, or a Bearer header when requested). */
   token: string;
+  /** Opt in to Bearer headers and fetch-based SSE. Default query preserves other relay protocols. No query fallback. */
+  tokenTransport?: "query" | "header";
+  /** Maximum UTF-8 event bytes including fields, with CRLF normalized to one line break. Default 262144. */
+  maxEventBytes?: number;
+  /** Maximum wait for fetch SSE response headers, in ms; 0 disables it. Default 8000. */
+  sseOpenTimeoutMs?: number;
   /**
    * `"auto"` (default): detect Cloudflare (the `cf-ray` header) and use
    * long-poll there, else SSE with an automatic long-poll fallback if the
