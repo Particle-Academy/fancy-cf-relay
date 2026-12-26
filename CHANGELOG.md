@@ -15,6 +15,8 @@ upgrading.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-26
+
 ### Added
 
 - Opt-in `tokenTransport: "header"` sends Bearer credentials on posts, polls and fetch-based SSE without putting them in request addresses. Existing callers retain query mode by default. **Update the relay first**, or explicitly enable `allowQueryFallback: true` for an old relay. Fallback defaults off; only an unchallenged 401 can trigger it, never a Bearer challenge or an origin that already accepted headers, including reconnects. It warns once that request addresses may be logged. An older relay's cross-origin preflight may still stop the browser, where fallback cannot help.
