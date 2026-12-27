@@ -13,6 +13,11 @@ consumer refuse an older peer before opening it. Fetch SSE limits are
 `maxEventBytes` (2097152, including framing) and `sseOpenTimeoutMs` (8000; 0 disables the deadline).
 `handle.postFrame(body, signal)` lets a host's own send queue share the receive
 leg's authentication decision. It posts once and refuses new work after stop.
+`handle.unregister(headers?)` explicitly ends the remote session, once, including
+after stop. It shares authentication with the channel, accepts CSRF headers but
+cannot override Authorization, and always resolves even when the relay is gone.
+`unregisterTimeoutMs` defaults to 5000 ms (0 disables it). Stop alone does not
+unregister or reopen any receive/send work.
 
 How an agent installs and uses this package in a consumer app. What the package
 is, is in [README.md](./README.md). Notes for working ON this repo's code are in

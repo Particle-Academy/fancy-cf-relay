@@ -203,6 +203,8 @@ export function createRelayChannel(options: RelayChannelOptions): RelayChannelHa
   // the SSE field names, delimiters and metadata around a frame of that size.
   const maxEventBytes = options.maxEventBytes ?? 2 * 1024 * 1024;
   const sseOpenTimeoutMs = options.sseOpenTimeoutMs ?? 8000;
+  const unregisterTimeoutMs = options.unregisterTimeoutMs ?? 5000;
+  if (!Number.isSafeInteger(unregisterTimeoutMs) || unregisterTimeoutMs < 0) throw new Error("invalid relay unregister limit");
   if (headerToken && (!Number.isSafeInteger(maxEventBytes) || maxEventBytes < 1 || !Number.isSafeInteger(sseOpenTimeoutMs) || sseOpenTimeoutMs < 0)) {
     throw new Error("invalid relay event or opening limit");
   }
@@ -218,11 +220,41 @@ export function createRelayChannel(options: RelayChannelOptions): RelayChannelHa
   /** Aborted by `stop()`. Everything that opens, waits or calls back asks this first. */
   const stopping = new AbortController();
   const stopped = stopping.signal;
-  const request = fetchImpl && headerToken ? headerFetch({
+  const authentication = fetchImpl && headerToken ? headerFetch({
     base, token, fetchImpl, stopped, allowQueryFallback: options.allowQueryFallback === true, onWarning: options.onWarning,
-  }) : fetchImpl;
+  }) : undefined;
+  const request = authentication?.request ?? fetchImpl;
+  const cleanupRequest = authentication?.cleanup ?? fetchImpl;
   let started: Promise<void> | undefined;
+  let unregistering: Promise<void> | undefined;
   let closeReported = false;
+
+  const unregister = (extraHeaders?: HeadersInit): Promise<void> => (unregistering ??= (async () => {
+    if (!cleanupRequest) return;
+    const controller = new AbortController();
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
+    try {
+      const headers = new Headers(extraHeaders);
+      headers.delete("authorization");
+      if (headerToken) headers.set("authorization", `Bearer ${token}`);
+      const deadline = new Promise<undefined>((resolve) => {
+        onAbort = () => resolve(undefined);
+        controller.signal.addEventListener("abort", onAbort, { once: true });
+        if (unregisterTimeoutMs > 0) timeout = setTimeout(() => controller.abort(), unregisterTimeoutMs);
+      });
+      const response = await Promise.race([cleanupRequest(
+        `${base}/${enc(session)}/unregister${headerToken ? "" : `?token=${enc(token)}`}`,
+        { method: "POST", headers, redirect: "manual", keepalive: true, signal: controller.signal },
+      ), deadline]);
+      await response?.body?.cancel().catch(() => {});
+    } catch {
+      // Teardown is best-effort. Fetch errors can contain the address or token.
+    } finally {
+      clearTimeout(timeout);
+      if (onAbort) controller.signal.removeEventListener("abort", onAbort);
+    }
+  })());
 
   const postFrame = async (body: string, signal?: AbortSignal): Promise<Response> => {
     if (stopped.aborted) throw new Error("relay channel is stopped");
@@ -340,6 +372,7 @@ export function createRelayChannel(options: RelayChannelOptions): RelayChannelHa
   return {
     channel,
     postFrame,
+    unregister,
     start,
     stop,
     get mode() {

@@ -15,6 +15,10 @@ upgrading.
 
 ## [Unreleased]
 
+### Added
+
+- `handle.unregister(headers?)` ends a session once using the channel's existing authentication decision, including after `stop()`. It accepts headers such as CSRF but never a replacement Authorization value. Legacy fallback remains explicit and cannot override a Bearer challenge or prior header acceptance. Teardown always resolves if the relay is gone, with a configurable `unregisterTimeoutMs` deadline (5000 ms; 0 disables it). Calling `stop()` alone still makes no unregister request.
+
 ## [0.4.0] - 2026-12-26
 
 ### Added

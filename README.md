@@ -83,6 +83,16 @@ once using the same negotiated credentials as the receive leg. It performs no
 general send retries and refuses new calls after `stop()`. This avoids separate
 receive and send code making different authentication decisions.
 
+To end the remote session, explicitly call `await handle.unregister(headers)`;
+for example pass `{ "x-csrf-token": csrf }` for a host with CSRF protection.
+It works once, including after `stop()`, and reuses the channel's authentication
+decision rather than negotiating independently. A supplied Authorization header
+cannot override the channel's credential. Calling it again returns the same
+promise. It always resolves when the relay is unavailable, and the configurable
+`unregisterTimeoutMs` defaults to 5000 ms (0 disables the deadline). Teardown
+may emit the one legacy warning if explicitly enabled; no receive or send work
+is reopened. Calling `stop()` alone sends no unregister request.
+
 `transport: "auto"` (default): behind Cloudflare → long-poll immediately;
 otherwise SSE, falling back to long-poll if the stream errors early.
 `handle.mode` reports the transport actually in use.

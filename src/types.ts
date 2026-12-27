@@ -28,6 +28,8 @@ export interface RelayChannelOptions extends RelaySendLimits {
   allowQueryFallback?: boolean;
   /** One warning when legacy compatibility puts the token in a request address. Defaults to console.warn. */
   onWarning?: (message: string) => void;
+  /** Explicit unregister deadline in ms. Default 5000; 0 disables it. Independent of stopped receive work. */
+  unregisterTimeoutMs?: number;
   /** Maximum UTF-8 event bytes including fields, with CRLF normalized to one line break. Default 2097152 (2 MiB), leaving framing room for the relay's one-MiB session default. */
   maxEventBytes?: number;
   /** Maximum wait for fetch SSE response headers, in ms; 0 disables it. Default 8000. */
@@ -70,6 +72,13 @@ export interface RelayChannelHandle {
   /** Post one frame without retries, using this channel's negotiated credentials. For hosts that own their send queue; refuses after stop(). */
   postFrame: (body: string, signal?: AbortSignal) => Promise<Response>;
   /**
+   * Explicit, best-effort POST to the session's unregister endpoint, once, including
+   * after stop(). Shares negotiated auth and origin protection. Extra headers may
+   * include CSRF but cannot override authorization. Always resolves; a missing relay
+   * cannot break teardown. Repeated calls return the same promise.
+   */
+  unregister: (headers?: HeadersInit) => Promise<void>;
+  /**
    * Open the receive channel (resolves once a transport is chosen + started).
    *
    * Only the first call does anything; a later one returns the same promise. After
@@ -79,9 +88,10 @@ export interface RelayChannelHandle {
   start: () => Promise<void>;
   /**
    * Stop for good, at any moment, also before or during `start()`, and fire `onClose`.
-   * Nothing opens afterwards, no other callback fires and nothing more is posted: frames
+   * Nothing opens afterwards, no other receive/send callback fires and no frame is posted: frames
    * that are waiting or being retried are dropped. A POST already under way is left to
-   * finish, unreported. A second call does nothing.
+   * finish, unreported. A second call does nothing. Explicit unregister() remains
+   * available; its one legacy warning may fire when opted-in teardown negotiates.
    */
   stop: () => void;
   /** The transport in use after `start()` (null before, may flip on fallback). */

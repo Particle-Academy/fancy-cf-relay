@@ -5,7 +5,7 @@ export function headerRefusal(): Error {
   return new Error("relay refused header authentication (HTTP 401): the token may be wrong or expired, or the relay may be too old. Legacy relays need allowQueryFallback: true; it cannot override a Bearer challenge or prior header acceptance");
 }
 
-/** One negotiation state for every receive and send request of a channel. */
+/** One negotiation state for receive, send and explicit teardown requests. */
 export function headerFetch(options: {
   base: string;
   token: string;
@@ -13,7 +13,7 @@ export function headerFetch(options: {
   allowQueryFallback: boolean;
   stopped: AbortSignal;
   onWarning?: (message: string) => void;
-}): typeof fetch {
+}): { request: typeof fetch; cleanup: typeof fetch } {
   let origin: string;
   try {
     origin = new URL(options.base, typeof location === "undefined" ? "https://relay.invalid" : location.href).origin;
@@ -35,7 +35,7 @@ export function headerFetch(options: {
       throw new Error("relay request failed");
     }
   };
-  return async (input, init) => {
+  const authenticated = (cleanup: boolean): typeof fetch => async (input, init) => {
     const header = !legacy || headerOrigins.has(origin);
     const response = await request(input, init, header);
     if (header && response.ok) headerOrigins.add(origin);
@@ -43,9 +43,9 @@ export function headerFetch(options: {
       headerOrigins.add(origin);
       return response;
     }
-    if (!header || response.status !== 401 || !options.allowQueryFallback || headerOrigins.has(origin) || options.stopped.aborted || init?.signal?.aborted) return response;
+    if (!header || response.status !== 401 || !options.allowQueryFallback || headerOrigins.has(origin) || (!cleanup && options.stopped.aborted) || init?.signal?.aborted) return response;
     await response.body?.cancel().catch(() => {});
-    if (options.stopped.aborted || init?.signal?.aborted || headerOrigins.has(origin)) return response;
+    if ((!cleanup && options.stopped.aborted) || init?.signal?.aborted || headerOrigins.has(origin)) return response;
     legacy = true;
     if (!warned) {
       warned = true;
@@ -54,4 +54,5 @@ export function headerFetch(options: {
     }
     return request(input, init, false);
   };
+  return { request: authenticated(false), cleanup: authenticated(true) };
 }
